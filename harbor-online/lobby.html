@@ -1,0 +1,12 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>潮线渔港 · 船长大厅</title>
+<style>*{box-sizing:border-box}body{margin:0;background:linear-gradient(160deg,#0d2a37,#285256);color:#f7ead1;font:16px/1.6 system-ui;min-height:100vh;display:grid;place-items:center}main{width:min(90vw,510px);padding:36px;background:#17393e;border:1px solid #6e9189;border-radius:18px}h1{font-size:38px;margin:0;color:#ffce81}input,button,a{font:inherit;border-radius:6px;padding:8px 12px}input{display:block;width:100%;margin:4px 0 14px;border:1px solid #829994;background:#eef0dd}button,a{background:#f5c982;color:#163338;border:0;text-decoration:none;cursor:pointer}button+button{margin-left:8px}li{border-bottom:1px solid #486666;padding:5px}small{color:#bfdbd2}</style>
+<main><h1>潮线渔港</h1><p id="who">登录船长账号，接续你的渔港生涯。</p>
+<form id="auth"><label>船长名<input name="name" required minlength="2" maxlength="20" autocomplete="username"></label><label>密码<input name="password" required minlength="8" maxlength="128" type="password" autocomplete="current-password"></label><button value="login">登录</button><button value="register">注册并登港</button></form>
+<section id="member" hidden><a href="/play">进入驾驶舱</a> <button id="bye">退出账号</button><h2>渔港履约榜</h2><small>按成功交付委托的次数排序，展示前 50 位船长。</small><ol id="board"></ol></section><p role="status" id="note"></p></main>
+<script>
+async function api(path,data){const r=await fetch('/api/'+path,data?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(data)}:{});const v=await r.json();if(!r.ok)throw Error(v);return v}
+async function lobby(){const me=await api('me');auth.hidden=true;member.hidden=false;who.textContent=me.name+' 船长 · 累计交付 '+me.deliveries+' 单';const rows=await api('board');board.replaceChildren();for(const [name,n] of rows){const row=document.createElement('li');row.textContent=name+' · '+n+' 单';board.append(row)}note.textContent=rows.length?'':'首张委托仍待交付。'}
+auth.onsubmit=async e=>{e.preventDefault();try{await api(e.submitter.value,Object.fromEntries(new FormData(auth)));auth.reset();await lobby()}catch(err){note.textContent=err.message}};
+bye.onclick=async()=>{try{await api('logout',{});location.reload()}catch(err){note.textContent=err.message}};
+lobby().catch(err=>{if(err.message!=='请先登录')note.textContent=err.message});
+</script></html>

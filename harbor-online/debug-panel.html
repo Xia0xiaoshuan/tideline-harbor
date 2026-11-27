@@ -1,0 +1,93 @@
+<style>
+#labOpen{position:fixed;right:10px;bottom:10px;z-index:9999;background:#ffcf84;color:#173439}
+#lab{position:fixed;z-index:9998;right:10px;bottom:52px;width:min(360px,94vw);max-height:80vh;overflow:auto;padding:14px;background:#16383e;color:#fff2ce;border:1px solid #82aaa0;border-radius:10px;font:14px/1.5 system-ui;box-shadow:0 5px 28px #10252b99}
+#lab summary{cursor:pointer;font-weight:bold;padding:6px;color:#abdacf}#lab label{display:inline-grid;margin:3px}#lab input,#lab select{max-width:135px;padding:4px}#lab button{margin:3px;font-size:13px}#lab pre{white-space:pre-wrap;font:12px/1.5 monospace;background:#102b32;padding:6px}#lab h3{margin:0}
+</style>
+<button id="labOpen">调试台 · F2</button>
+<aside id="lab" hidden><h3>白帆岛 · 本地调试台</h3><small>独立测试存档。F2 收起，返回游戏操作。</small>
+<pre id="telemetry"></pre>
+<output id="labFrames"></output><details open><summary>天气、航行与时间</summary>
+<label>时段<select id="labHour"><option>选择时段</option><option value="5.75">黎明 05:45</option><option value="6">日出</option><option value="6.3">晨光 06:18</option><option value="12">正午</option><option value="17.65">夕照 17:39</option><option value="18">落日</option><option value="18.37">余晖 18:22</option><option value="0">午夜</option></select></label><label>海面渲染<select id="labRenderer"><option>立体海浪</option><option>V4 初版海面</option></select></label>
+<label>海况<select id="labSky"><option value="-1">自动天气</option><option>晴朗</option><option>起风</option><option>阵雨</option><option>雷暴</option></select></label>
+<label>视角<select id="labCam"><option>追尾</option><option>俯视</option><option>驾驶位</option></select></label>
+<label>航点<select id="labSite"></select></label><button data-do="go">传送</button><button data-do="sun">朝向太阳方位</button><button data-do="head">迎浪航向</button><button data-do="beam">横浪航向</button>
+<button data-do="pause">暂停 / 继续</button><button data-do="step">单步 1/30 秒</button><button data-do="day">市场时间 +90 秒</button></details>
+<details><summary>船只、资源与故障</summary><div id="labFields"></div><button data-do="apply">应用数值</button><button data-do="rescue">触发救援</button><button data-do="repair">结束维修</button><button data-do="deadline">闭港剩 3 秒</button></details>
+<details><summary>鱼群与搏鱼</summary><label>鱼种<select id="labFish"></select></label><label><input type="checkbox" id="labPrime">珍品</label><button data-do="cast">等漂</button><button data-do="bite">咬钩</button><button data-do="fight">搏鱼</button><button data-do="dive">深潜</button><button data-do="net">待抄网</button><button data-do="break">濒临断线</button></details>
+<details><summary>订单、银行与鱼舱</summary><button data-do="cargo">加入一尾鱼</button><button data-do="order">备齐订单鱼获</button><button data-do="expire">订单到期</button><button data-do="loan">贷款到期</button><button data-do="fresh">鱼获老化 5 分钟</button></details>
+<p id="labMsg" role="status"></p><button data-do="reset">重置调试存档</button></aside>
+<script>
+(()=>{
+ const by=id=>document.getElementById(id),panel=by('lab'),info=msg=>by('labMsg').textContent=msg;
+ const fields=[['coins','金币',0,999999],['boat','船级',1,3],['rod','竿级',1,3],['hull','耐久',0,100],['fuel','燃油',0,40],['credit','信誉',0,100]];
+ for(const [key,title,min,max] of fields){
+  const label=document.createElement('label'),input=document.createElement('input');
+  label.textContent=title;input.type='number';input.min=min;input.max=max;input.id='lab_'+key;label.append(input);by('labFields').append(label);
+ }
+ for(const name of ['出生港',...spots])by('labSite').add(new Option(name));
+ for(const name of names)by('labFish').add(new Option(name));
+ function refreshFields(){for(const [key] of fields)by('lab_'+key).value=Math.round(save[key]);by('labCam').selectedIndex=cam}
+ function toggle(){panel.hidden=!panel.hidden;keys.clear();if(!panel.hidden)refreshFields()}
+ by('labOpen').onclick=toggle;
+ addEventListener('keydown',e=>{if(e.key==='F2'){e.preventDefault();if(!e.repeat)toggle()}if(panel.contains(e.target)||e.key==='F2')e.stopImmediatePropagation()},true);
+ function move(index){
+  const point=index<0?[0,0]:shoals[index];
+  if(index>=0)save.boat=Math.max(save.boat,Math.min(3,Math.floor(Math.hypot(...point.slice(0,2))/280)+1));
+  x=point[0];z=point[1];speed=driftX=driftZ=turnRate=hullLift=liftSpeed=hullRoll=hullTrim=0;
+  pitchVelocity=rollVelocity=0;courseYaw=chaseYaw=yaw;trail=[];keys.clear();mode='航行';catchUntil=0;chartOpen=false;el('chart').hidden=true;
+  if(index<0){voyage=null;save.atSea=false;save.departure=null}
+ }
+ by('labRenderer').selectedIndex=Number(classicWater);
+ by('labRenderer').onchange=e=>{classicWater=e.target.selectedIndex===1;localStorage.harborDebugClassic=classicWater?'1':'0';};
+ by('labHour').onchange=e=>{if(e.target.selectedIndex){save.dayOrigin=labNow()-(Math.floor((5.75+(labNow()-save.dayOrigin)/20000)/24)*24+Number(e.target.value)-5.75)*20000;persist()}};
+ by('labSky').onchange=e=>{const n=e.target.selectedIndex-1;if(n<0){nextWeather=t+1;return}weather=seaState=n;nextWeather=Infinity};
+ by('labCam').onchange=e=>cam=e.target.selectedIndex;
+ function catchItem(i){return {species:i,kg:2,prime:by('labPrime').checked,caught:labNow(),chill:chillRate()}}
+ panel.onclick=e=>{
+  const action=e.target.dataset.do;if(!action)return;
+  info('');
+  if(action==='reset'){if(confirm('仅清空本地调试进度？')){localStorage.removeItem('harborDebugV4');localStorage.removeItem('harborDebugClockOffset');location.reload()}return}
+  if(action==='apply'){
+   for(const [key,,min,max] of fields){const v=by('lab_'+key).valueAsNumber;if(!Number.isInteger(v)||v<min||v>max)return info('请检查输入范围：'+min+'–'+max)}
+   for(const [key] of fields)save[key]=by('lab_'+key).valueAsNumber;
+  }else if(action==='go')move(by('labSite').selectedIndex-1);
+  else if(action==='sun')courseYaw=chaseYaw=yaw=sunParams().sun.az;
+  else if(action==='head'||action==='beam')courseYaw=chaseYaw=yaw=.571+(action==='head'?Math.PI:Math.PI/2);
+  else if(action==='pause'){labPaused=!labPaused;keys.clear()}
+  else if(action==='step'){labPaused=true;labStep=1/30}
+  else if(action==='day'){labClock+=90000;settlePaper(labNow())}
+  else if(action==='rescue')rescue('调试救援');
+  else if(action==='repair'){save.repairEnd=0;save.hull=100}
+  else if(action==='deadline'){if(port())move(0);voyage=3;save.safeCount=save.fish.length;save.atSea=true}
+  else if(['cast','bite','fight','dive','net','break'].includes(action)){
+   move(by('labSite').selectedIndex>0?by('labSite').selectedIndex-1:0);
+   if(save.fish.length>=hold())return info('鱼舱已满，请靠港出售后再试');
+   fish();species=by('labFish').selectedIndex;primeHook=by('labPrime').checked;
+   if(action!=='cast')hook=t-biteDelay-.01;
+   if(!['cast','bite'].includes(action)){fish();if(action==='dive'){fight=1;diveDepth=4;diveRate=2}if(action==='net'){mode='待抄';line=.8}if(action==='break'){tension=98;release=false}}
+  }else if(action==='cargo'){if(save.fish.length>=hold())return info('鱼舱已满');save.fish.push(catchItem(by('labFish').selectedIndex))}
+  else if(action==='order'){move(-1);if(!save.order)el('contractBtn').onclick();const o=save.order;
+   if(!o)return info('订单刚到期，请再试一次');
+   const count=o.count-eligible(o,labNow()).length;if(save.fish.length+count>hold())return info('鱼舱空间不足');
+   for(let i=0;i<count;i++)save.fish.push(catchItem(o.i))}
+  else if(action==='expire'||action==='loan'){const item=action==='expire'?save.order:save.loan;if(!item)return info('请先在鱼行签约或借款');item.end=labNow()-1;settlePaper(labNow())}
+  else if(action==='fresh'){for(const f of save.fish)f.caught-=300000}
+  persist();refreshFields();info('已执行：'+e.target.textContent)
+ };
+ let sampleStart=0,previousFrame=0,intervals=[];
+ function measureFrames(now){
+  if(!panel.hidden && previousFrame){
+   intervals.push(now-previousFrame);
+   if(now-sampleStart>=1000){
+    intervals.sort((a,b)=>a-b);
+    by('labFrames').textContent=c.width+'×'+c.height+' · '+(1000*intervals.length/(now-sampleStart)).toFixed(0)+' FPS · P95 '+intervals[Math.floor(intervals.length*.95)].toFixed(1)+' ms';
+    sampleStart=now;intervals=[];
+   }
+  }else{sampleStart=now;intervals.length=0}
+  previousFrame=panel.hidden?0:now;requestAnimationFrame(measureFrames)
+ }
+ requestAnimationFrame(measureFrames);
+ setInterval(()=>{if(!panel.hidden)by('telemetry').textContent=
+  [skies[weather],mode,labPaused?'暂停':'运行'].join(' · ')+'\n坐标 '+x.toFixed(1)+' / '+z.toFixed(1)+'　速度 '+speed.toFixed(1)+'\n升沉 '+hullLift.toFixed(2)+'　俯仰 '+(hullTrim*180/Math.PI).toFixed(1)+'°　横摇 '+(hullRoll*180/Math.PI).toFixed(1)+'°　张力 '+Math.round(tension)+'%　余线 '+line.toFixed(1)+' m'},150);
+})();
+</script>

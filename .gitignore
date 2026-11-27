@@ -1,0 +1,23 @@
+# 依赖与构建产物
+node_modules/
+dist/
+backend/target/
+
+# 日志与缓存
+*.log
+npm-debug.log*
+.vite/
+*.local
+
+# 编辑器与系统文件
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
+# Harbor server runtime
+/harbor-online/data/
+/harbor-online/*.class
+
+__pycache__/
+/harbor-online/lib/*.jar
